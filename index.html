@@ -2390,13 +2390,6 @@ function solverHint(){
   } catch(e){ return null; }
 }
 
-function stuckBySolver(){
-  if(slots.indexOf(null) !== -1) return false;
-  if(cols.some(function(c){ return !c.length; })) return false;
-  var r = Solver.solve(cols, slots, maxSlots, 30000);
-  return r.exhausted;
-}
-
 function init(){
   if(autoFinishTimer){ clearInterval(autoFinishTimer); autoFinishTimer = null; }
   isAutoFinishing = false;
@@ -3010,7 +3003,7 @@ function hasAnyLegalMove(){
 }
 
 function checkDeadlock(){
-  if((!hasAnyLegalMove() || stuckBySolver()) && !won()){
+  if(!hasAnyLegalMove() && !won()){
     AudioEngine.play('deadlock');
     var dModal = document.getElementById('deadlockModal');
     if(dModal) dModal.classList.add('active');
@@ -3038,27 +3031,37 @@ function findHint(){
     }
   }
 
-  // 2. Move stack from col to matching col
+  // 2. Move the WHOLE same-species block from col to a matching col (never split a block).
+  //    Only useful moves: reveals a hidden card (0), empties a column (1), or merges into an equal/longer pile (2).
+  var bestMerge = null, bestScore = 99;
   for(var c1=0; c1<cols.length; c1++){
     var col1 = cols[c1];
     if(!col1.length) continue;
-    for(var i=col1.length-1; i>=0; i--){
-      var p = pick(c1, i);
-      if(!p) break;
-      var stack = col1.slice(i);
-      for(var c2=0; c2<cols.length; c2++){
-        if(c1 === c2) continue;
-        var col2 = cols[c2];
-        if(col2.length > 0 && col2[col2.length-1].up && col2[col2.length-1].s === stack[0].s && col2.length + stack.length <= PER){
-          return {
-            sourceKind: 'col', sourceCol: c1, sourceIdx: i,
-            targetCol: c2,
-            msg: "Sütun " + (c1+1) + "'deki " + TR_NAMES[NAMES[stack[0].s]] + " canlısını Sütun " + (c2+1) + "'e taşıyabilirsiniz."
-          };
-        }
+    var rs = col1.length - 1;
+    while(rs > 0 && col1[rs-1].up && col1[rs-1].s === col1[rs].s) rs--;
+    if(!col1[rs].up) continue;
+    if(rs === 0 && col1.length === PER) continue; // zaten tamamlanmış sütun
+    var len = col1.length - rs;
+    for(var c2=0; c2<cols.length; c2++){
+      if(c1 === c2) continue;
+      var col2 = cols[c2];
+      if(!col2.length || !col2[col2.length-1].up || col2[col2.length-1].s !== col1[rs].s || col2.length + len > PER) continue;
+      var score;
+      if(rs > 0 && !col1[rs-1].up) score = 0;
+      else if(rs === 0) score = 1;
+      else if(col2.length >= len) score = 2;
+      else continue;
+      if(score < bestScore){
+        bestScore = score;
+        bestMerge = {
+          sourceKind: 'col', sourceCol: c1, sourceIdx: rs,
+          targetCol: c2,
+          msg: "Sütun " + (c1+1) + "'deki " + TR_NAMES[NAMES[col1[rs].s]] + " canlılarını Sütun " + (c2+1) + "'e taşıyabilirsiniz."
+        };
       }
     }
   }
+  if(bestMerge) return bestMerge;
 
   // 3. Move to empty column to reveal a hidden card
   var emptyCol = -1;
