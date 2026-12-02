@@ -180,6 +180,16 @@ body {
   font-size: 20px;
   filter: drop-shadow(0 0 6px rgba(0, 210, 255, 0.6));
 }
+.app-version {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  opacity: 0.8;
+  white-space: nowrap;
+  align-self: flex-end;
+  padding-bottom: 2px;
+}
+.app-version-menu { display: none; }
 .brand-title {
   font-size: 17px;
   font-weight: 800;
@@ -1544,6 +1554,8 @@ input{user-select:text;-webkit-user-select:text}
   }
   .brand { display: contents; }
   .brand-icon, .brand-title { display: none; }
+  .brand .app-version { display: none; }
+  .app-version-menu { display: block; flex: 1 1 100%; text-align: center; font-size: 11px; font-weight: 600; color: var(--ink-muted); padding-top: 2px; }
   #dailyPill { grid-area: pill; justify-self: center; font-size: 14px; padding: 8px 14px; border-radius: 12px; min-height: 36px; }
   .pill-label { display: none; }
   @media (min-width: 400px) { .pill-label { display: inline; } }
@@ -1653,6 +1665,7 @@ input{user-select:text;-webkit-user-select:text}
       <div class="brand">
         <span class="brand-icon">🌊</span>
         <h1 class="brand-title">Sea Stack</h1>
+        <span class="app-version" id="appVersion" title="Oyun sürümü"></span>
         <span id="dailyPill" class="mode-badge" style="display:none;" title="Günün Özel Oyunu">📅 <span class="pill-label">Günün Oyunu</span></span>
       </div>
       
@@ -1699,6 +1712,7 @@ input{user-select:text;-webkit-user-select:text}
         <button class="btn btn-util" id="fs" data-label="Tam ekran" title="Tam Ekran Modu (F)">
           <span class="btn-icon">⛶</span>
         </button>
+        <div class="app-version-menu" id="appVersionMenu"></div>
       </div>
     </div>
 
@@ -3102,21 +3116,10 @@ function showDeadlock(){
 
 function checkDeadlock(){
   if(won() || isAutoFinishing) return;
-  // 1) Hiç geçerli hamle yok: kesin çıkmaz.
+  // Uyarı yalnızca oyuncunun da görebileceği, itiraz edemeyeceği durumda çıkar:
+  // ekranda hiç geçerli hamle kalmadığında. Yazılım arka planda oyunun kazanılamaz
+  // olduğunu hesaplasa bile (provenUnwinnable), geçerli hamle varsa oyuncu oynamaya devam eder.
   if(!hasAnyLegalMove()){ showDeadlock(); return; }
-  // 2) Hamle var ama yuvalar dolu ve boş sütun yok: gerçekten kazanma yolu kaldı mı?
-  if(slots.indexOf(null) !== -1) return;
-  if(cols.some(function(c){ return !c.length; })) return;
-  var stamp = JSON.stringify([cols, slots, maxSlots]), my = ++deadlockProbe;
-  setTimeout(function(){
-    if(my !== deadlockProbe || gameOver || won()) return;
-    if(JSON.stringify([cols, slots, maxSlots]) !== stamp) return;
-    var m = document.getElementById('deadlockModal');
-    if(m && m.classList.contains('active')) return;
-    var dead = false;
-    try { dead = provenUnwinnable(); } catch(e){}
-    if(dead) showDeadlock();
-  }, 80);
 }
 
 /* ==============================================================
@@ -4527,6 +4530,13 @@ if(!loadSavedState()){
 /* Mobil arayüz: ☰ menüsü + alt eylem çubuğu */
 (function(){
   var header = document.querySelector('.game-header');
+  /* SÜRÜM: her değişiklikte yalnızca bu satırdaki numarayı (ve package.json'ı) artırın.
+     1.1.0 (02.12.2026): Çıkmaz uyarısı yalnızca ekranda geçerli hamle kalmadığında gösterilir. */
+  var APP_VERSION = 'v1.1.0 · 02.12.2026';
+  ['appVersion', 'appVersionMenu'].forEach(function(id){
+    var el = document.getElementById(id);
+    if(el) el.textContent = APP_VERSION;
+  });
   var menuBtn = document.getElementById('menuBtn');
   var actions = document.querySelector('.action-buttons');
   var tierBottom = document.querySelector('.header-tier-bottom');
