@@ -3019,7 +3019,7 @@ function hasAnyLegalMove(){
 /* Gerçek çıkmaz kanıtı: tüm geçerli hamleleri (blok bölme ve yuvaya alma dahil) deneyerek
    oyunun artık kazanılamayacağını KANITLAR. Limit aşılırsa "bilinmiyor" sayılır ve uyarı çıkmaz. */
 function provenUnwinnable(){
-  var LIMIT = 150000, deadline = Date.now() + 500, nodes = 0, aborted = false, seen = new Set();
+  var LIMIT = 400000, deadline = Date.now() + 1200, nodes = 0, aborted = false, seen = new Set();
   var start = cols.map(function(c){ return c.map(function(t){ return t.up ? t.s : t.s + 100; }); });
 
   function wonE(c, s){
@@ -3114,12 +3114,62 @@ function showDeadlock(){
   if(dModal) dModal.classList.add('active');
 }
 
+/* Oyuncunun görebileceği "ilerleten" bir hamle var mı? İleri hamle: gizli kutu açar ya da
+   aynı canlıları birleştirir. Sadece yuvaya/boş sütuna kart gezdirmek ilerleme sayılmaz.
+   Her ileri hamle (gizli kutu sayısı, blok sayısı) ikilisini küçültür, yani sayı sonludur. */
+function findProgressMove(){
+  var emptyCol = -1, freeSlot = slots.indexOf(null), c, i;
+  for(c = 0; c < cols.length; c++) if(!cols[c].length){ emptyCol = c; break; }
+  // 1) yuvadaki canlı, üstü aynı canlı olan sütuna
+  for(i = 0; i < slots.length; i++){
+    if(slots[i] === null) continue;
+    for(c = 0; c < cols.length; c++){
+      var d = cols[c];
+      if(d.length && d.length < PER && d[d.length-1].up && d[d.length-1].s === slots[i]) return { k: 's', i: i, to: c };
+    }
+  }
+  // 2) sütundaki tam blok: aynı canlıların üstüne birleşir ya da altındaki gizli kutuyu açar
+  for(var f = 0; f < cols.length; f++){
+    var l = cols[f]; if(!l.length) continue;
+    if(!l[l.length-1].up) continue;
+    var rs = l.length - 1;
+    while(rs > 0 && l[rs-1].up && l[rs-1].s === l[rs].s) rs--;
+    if(rs === 0 && l.length === PER) continue; // tamamlanmış sütun
+    var len = l.length - rs, hiddenBelow = rs > 0 && !l[rs-1].up;
+    for(c = 0; c < cols.length; c++){
+      if(c === f) continue;
+      var d2 = cols[c];
+      if(d2.length && d2[d2.length-1].up && d2[d2.length-1].s === l[rs].s && d2.length + len <= PER)
+        return { k: 'c', from: f, i: rs, to: c };
+    }
+    if(hiddenBelow){
+      if(emptyCol !== -1) return { k: 'c', from: f, i: rs, to: emptyCol };
+      if(len === 1 && freeSlot !== -1) return { k: 'c', from: f, i: rs, slot: freeSlot };
+    }
+  }
+  return null;
+}
+function hasProgressMove(){ return !!findProgressMove(); }
+
 function checkDeadlock(){
   if(won() || isAutoFinishing) return;
-  // Uyarı yalnızca oyuncunun da görebileceği, itiraz edemeyeceği durumda çıkar:
-  // ekranda hiç geçerli hamle kalmadığında. Yazılım arka planda oyunun kazanılamaz
-  // olduğunu hesaplasa bile (provenUnwinnable), geçerli hamle varsa oyuncu oynamaya devam eder.
+  // 1) Ekranda hiç geçerli hamle yok: oyuncu da görür, hemen uyar.
   if(!hasAnyLegalMove()){ showDeadlock(); return; }
+  // 2) Oyuncunun ilerletebileceği bir hamle (birleştirme / kutu açma) varken bekle:
+  //    oyuncu bunları bitirince çıkmazı kendisi de fark eder.
+  if(hasProgressMove()) return;
+  // 3) Geriye sadece kart gezdirmek kaldı: oyun gerçekten kazanılabilir mi diye kanıtla.
+  //    Kanıtlanamazsa (arama çok uzarsa) sessiz kal, yanlış alarm verme.
+  var stamp = JSON.stringify([cols, slots, maxSlots]), my = ++deadlockProbe;
+  setTimeout(function(){
+    if(my !== deadlockProbe || gameOver || won()) return;
+    if(JSON.stringify([cols, slots, maxSlots]) !== stamp) return;
+    var m = document.getElementById('deadlockModal');
+    if(m && m.classList.contains('active')) return;
+    var dead = false;
+    try { dead = provenUnwinnable(); } catch(e){}
+    if(dead) showDeadlock();
+  }, 80);
 }
 
 /* ==============================================================
